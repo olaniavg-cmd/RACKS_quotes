@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Team Project Tracker</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Mono:wght@500&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #f8fafc; font-family: 'DM Sans', sans-serif; }
+    input[type=range] { cursor: pointer; accent-color: #6366f1; }
+    input[type=date]::-webkit-calendar-picker-indicator { cursor: pointer; opacity: 0.5; }
+    .card { transition: box-shadow .2s, transform .2s; }
+    .card:hover { box-shadow: 0 4px 20px rgba(0,0,0,.1) !important; transform: translateY(-1px); }
+    .btn-status { transition: all .15s; }
+    .pulse { animation: pulse 2s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.5} }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    // ─── CONFIG ─────────────────────────────────────────────────────────────────
+    // Replace these with your Supabase project URL and anon key
+    const SUPABASE_URL = "https://gpmrrinphsiairrgpcmq.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_NsnSTPgVJjrwBvLsnpstkg_8Us5gSBq";
+    // ────────────────────────────────────────────────────────────────────────────
+
+    const { createClient } = supabase;
+    const db = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    const { useState, useEffect, useCallback, useRef } = React;
+
+    const STATUS_CONFIG = {
+      "Not Started": { color: "#94a3b8", bg: "#f1f5f9" },
+      "In Progress":  { color: "#f59e0b", bg: "#fffbeb" },
+      "Review":       { color: "#6366f1", bg: "#eef2ff" },
+      "Complete":     { color: "#10b981", bg: "#ecfdf5" },
+    };
+    const STATUSES = Object.keys(STATUS_CONFIG);
+    const AVATAR_COLORS = ["#FF6B6B","#4ECDC4","#45B7D1","#96CEB4","#FFEAA7","#DDA0DD","#98D8C8","#F7DC6F"];
+
+    // ─── HELPERS ────────────────────────────────────────────────────────────────
+    function Avatar({ name, size = 28 }) {
+      const idx = name.charCodeAt(0) % AVATAR_COLORS.length;
+      return (
+        <div style={{
+          width: size, height: size, borderRadius: "50%", background: AVATAR_COLORS[idx],
+          display: "flex", alignItems: "center", justifyContent: "center",
+          fontSize: size * 0.4, fontWeight: 700, color: "#fff",
+          border: "2px solid #fff", marginRight: -6, flexShrink: 0
+        }}>{name[0].toUpperCase()}</div>
+      );
+    }
+
+    function ProgressBar({ value, status }) {
+      const grad = status === "Complete" ? "#10b981"
+        : status === "In Progress" ? "linear-gradient(90deg,#f59e0b,#fbbf24)"
+        : status === "Review" ? "#6366f1" : "#cbd5e1";
+      return (
+        <div style={{ height: 6, background: "#f1f5f9", borderRadius: 99, overflow: "hidden" }}>
+          <div style={{ height: "100%", width: `${value}%`, background: grad, borderRadius: 99, transition: "width .5s cubic-bezier(.4,0,.2,1)" }} />
+        </div>
+      );
+    }
+
+    // ─── TASK LIST ───────────────────────────────────────────────────────────────
+    function TaskList({ tasks, onToggle, onAdd }) {
+      const [newTask, setNewTask] = useState("");
+      return (
+        <div style={{ marginTop: 12, borderTop: "1px solid #f1f5f9", paddingTop: 10 }}>
+          {tasks.map(t => (
+            <label key={t.id} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6, cursor: "pointer" }}>
+              <div onClick={() => onToggle(t.id)} style={{
+                width: 16, height: 16, borderRadius: 4, flexShrink: 0, cursor: "pointer",
+                border: t.done ? "none" : "2px solid #cbd5e1",
+                background: t.done ? "#10b981" : "transparent",
+                display: "flex", alignItems: "center", justifyContent: "center", transition: "all .2s"
+              }}>
+                {t.done && <svg width="10" height="8" viewBox="0 0 10 8" fill="none"><path d="M1 4L3.5 6.5L9 1" stroke="white" strokeWidth="1.8" strokeLinecap="round"/></svg>}
+              </div>
+              <span style={{ fontSize: 13, color: t.done ? "#94a3b8" : "#475569", textDecoration: t.done ? "line-through" : "none" }}>{t.text}</span>
+            </label>
+          ))}
+          <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+            <input
+              value={newTask} onChange={e => setNewTask(e.target.value)}
+              onKeyDown={e => { if (e.key === "Enter" && newTask.trim()) { onAdd(newTask.trim()); setNewTask(""); } }}
+              placeholder="Add a task…"
+              style={{ flex: 1, border: "1px dashed #cbd5e1", borderRadius: 7, padding: "5px 10px", fontSize: 12, outline: "none", fontFamily: "inherit", background: "transparent", color: "#475569" }}
+            />
+            <button onClick={() => { if (newTask.trim()) { onAdd(newTask.trim()); setNewTask(""); } }}
+              style={{ background: "#0f172a", color: "#fff", border: "none", borderRadius: 7, padding: "5px 12px", fontSize: 12, cursor: "pointer", fontFamily: "inherit" }}>
+              Add
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    // ─── PROJECT CARD ────────────────────────────────────────────────────────────
+    function ProjectCard({ project, onUpdate, onDelete }) {
+      const [expanded, setExpanded] = useState(false);
+      const [editName, setEditName] = useState(false);
+      const [nameVal, setNameVal] = useState(project.name);
+      const [addingMember, setAddingMember] = useState(false);
+      const [memberInput, setMemberInput] = useState("");
+      const cfg = STATUS_CONFIG[project.status];
+      const tasks = project.tasks || [];
+      const members = project.members || [];
+      const completedTasks = tasks.filter(t => t.done).length;
+      const daysLeft = Math.ceil((new Date(project.due) - new Date()) / 86400000);
+      const overdue = daysLeft < 0 && project.status !== "Complete";
+
+      const handleToggleTask = (taskId) => {
+        const updated = tasks.map(t => t.id === taskId ? { ...t, done: !t.done } : t);
+        onUpdate({ tasks: updated });
+      };
+      const handleAddTask = (text) => {
+        onUpdate({ tasks: [...tasks, { id: Date.now(), text, done: false }] });
+      };
+
+      return (
+        <div className="card" style={{
+          background: "#fff", borderRadius: 16, padding: "20px 22px",
+          boxShadow: "0 1px 3px rgba(0,0,0,.06), 0 4px 16px rgba(0,0,0,.04)",
+          border: "1px solid #f1f5f9"
+        }}>
+          {/* Header */}
+          <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: 14 }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              {editName ? (
+                <input autoFocus value={nameVal} onChange={e => setNameVal(e.target.value)}
+                  onBlur={() => { onUpdate({ name: nameVal }); setEditName(false); }}
+                  onKeyDown={e => { if (e.key === "Enter") { onUpdate({ name: nameVal }); setEditName(false); } }}
+                  style={{ fontSize: 16, fontWeight: 700, border: "none", borderBottom: "2px solid #6366f1", outline: "none", width: "100%", fontFamily: "inherit", color: "#0f172a", background: "transparent" }}
+                />
+              ) : (
+                <h3 onClick={() => setEditName(true)} style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "#0f172a", cursor: "text" }}>{project.name}</h3>
+              )}
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginLeft: 12 }}>
+              <span style={{ background: cfg.bg, color: cfg.color, fontSize: 11, fontWeight: 600, padding: "3px 10px", borderRadius: 99 }}>{project.status}</span>
+              <button onClick={onDelete} style={{ background: "none", border: "none", cursor: "pointer", color: "#cbd5e1", fontSize: 18, lineHeight: 1, padding: "0 2px" }} title="Delete">×</button>
+            </div>
+          </div>
+
+          {/* Progress */}
+          <div style={{ marginBottom: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6, alignItems: "center" }}>
+              <span style={{ fontSize: 12, color: "#94a3b8", fontWeight: 500 }}>Progress</span>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <input type="range" min={0} max={100} value={project.progress}
+                  onChange={e => onUpdate({ progress: +e.target.value })}
+                  style={{ width: 80 }} />
+                <span style={{ fontSize: 13, fontWeight: 700, color: "#0f172a", minWidth: 32, textAlign: "right", fontFamily: "'DM Mono', monospace" }}>{project.progress}%</span>
+              </div>
+            </div>
+            <ProgressBar value={project.progress} status={project.status} />
+          </div>
+
+          {/* Status */}
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14 }}>
+            {STATUSES.map(s => (
+              <button key={s} className="btn-status"
+                onClick={() => onUpdate({ status: s, progress: s === "Complete" ? 100 : s === "Not Started" ? 0 : project.progress })}
+                style={{
+                  fontSize: 11, padding: "3px 10px", borderRadius: 99, border: "1.5px solid",
+                  borderColor: project.status === s ? STATUS_CONFIG[s].color : "#e2e8f0",
+                  background: project.status === s ? STATUS_CONFIG[s].bg : "transparent",
+                  color: project.status === s ? STATUS_CONFIG[s].color : "#94a3b8",
+                  cursor: "pointer", fontWeight: 600, fontFamily: "inherit"
+                }}>{s}</button>
+            ))}
+          </div>
+
+          {/* Footer */}
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+            {/* Members */}
+            <div style={{ display: "flex", alignItems: "center", position: "relative" }}>
+              {members.map(m => <Avatar key={m} name={m} />)}
+              <div style={{ marginLeft: members.length ? 10 : 0, display: "flex", gap: 4, alignItems: "center" }}>
+                {addingMember ? (
+                  <>
+                    <input autoFocus value={memberInput} onChange={e => setMemberInput(e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === "Enter" && memberInput.trim()) { onUpdate({ members: [...members, memberInput.trim()] }); setMemberInput(""); setAddingMember(false); }
+                        if (e.key === "Escape") { setAddingMember(false); setMemberInput(""); }
+                      }}
+                      placeholder="Name…"
+                      style={{ width: 80, border: "1px solid #e2e8f0", borderRadius: 6, padding: "3px 8px", fontSize: 12, outline: "none", fontFamily: "inherit" }}
+                    />
+                    <button onClick={() => { if (memberInput.trim()) { onUpdate({ members: [...members, memberInput.trim()] }); } setMemberInput(""); setAddingMember(false); }}
+                      style={{ background: "#0f172a", color: "#fff", border: "none", borderRadius: 6, padding: "3px 8px", fontSize: 11, cursor: "pointer", fontFamily: "inherit" }}>✓</button>
+                  </>
+                ) : (
+                  <button onClick={() => setAddingMember(true)}
+                    style={{ width: 26, height: 26, borderRadius: "50%", border: "2px dashed #cbd5e1", background: "none", cursor: "pointer", color: "#94a3b8", fontSize: 16, display: "flex", alignItems: "center", justifyContent: "center" }}
+                    title="Add member">+</button>
+                )}
+              </div>
+            </div>
+            {/* Due + Tasks */}
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <span style={{ fontSize: 12, color: overdue ? "#ef4444" : "#94a3b8", fontWeight: overdue ? 600 : 400 }}>
+                {overdue ? `${Math.abs(daysLeft)}d overdue` : project.status === "Complete" ? "✓ Done" : `${daysLeft}d left`}
+              </span>
+              <input type="date" value={project.due} onChange={e => onUpdate({ due: e.target.value })}
+                style={{ fontSize: 12, border: "none", color: "#64748b", background: "none", cursor: "pointer", fontFamily: "inherit", outline: "none" }} />
+              <button onClick={() => setExpanded(!expanded)}
+                style={{ background: "none", border: "none", cursor: "pointer", color: "#94a3b8", fontSize: 12, padding: "2px 6px", borderRadius: 6, display: "flex", alignItems: "center", gap: 4, fontFamily: "inherit" }}>
+                <span>{completedTasks}/{tasks.length} tasks</span>
+                <span style={{ transform: expanded ? "rotate(180deg)" : "none", display: "inline-block", transition: "transform .2s" }}>▾</span>
+              </button>
+            </div>
+          </div>
+
+          {expanded && <TaskList tasks={tasks} onToggle={handleToggleTask} onAdd={handleAddTask} />}
+        </div>
+      );
+    }
+
+    // ─── ADD PROJECT MODAL ───────────────────────────────────────────────────────
+    function AddModal({ onAdd, onClose }) {
+      const [name, setName] = useState("");
+      const [due, setDue] = useState(() => new Date(Date.now() + 14*86400000).toISOString().split("T")[0]);
+      return (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,.4)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100 }} onClick={onClose}>
+          <div style={{ background: "#fff", borderRadius: 20, padding: 32, width: 360, boxShadow: "0 24px 60px rgba(0,0,0,.2)" }} onClick={e => e.stopPropagation()}>
+            <h2 style={{ margin: "0 0 20px", fontSize: 20, fontWeight: 700, color: "#0f172a" }}>New Project</h2>
+            <label style={{ display: "block", marginBottom: 16 }}>
+              <span style={{ fontSize: 12, fontWeight: 600, color: "#64748b", display: "block", marginBottom: 6 }}>PROJECT NAME</span>
+              <input autoFocus value={name} onChange={e => setName(e.target.value)}
+                onKeyDown={e => { if (e.key === "Enter" && name.trim()) onAdd(name.trim(), due); }}
+                placeholder="e.g. Website Redesign"
+                style={{ width: "100%", border: "1.5px solid #e2e8f0", borderRadius: 10, padding: "10px 14px", fontSize: 15, outline: "none", fontFamily: "inherit" }} />
+            </label>
+            <label style={{ display: "block", marginBottom: 24 }}>
+              <span style={{ fontSize: 12, fontWeight: 600, color: "#64748b", display: "block", marginBottom: 6 }}>DUE DATE</span>
+              <input type="date" value={due} onChange={e => setDue(e.target.value)}
+                style={{ width: "100%", border: "1.5px solid #e2e8f0", borderRadius: 10, padding: "10px 14px", fontSize: 15, outline: "none", fontFamily: "inherit" }} />
+            </label>
+            <div style={{ display: "flex", gap: 10 }}>
+              <button onClick={onClose} style={{ flex: 1, padding: "11px 0", border: "1.5px solid #e2e8f0", borderRadius: 10, background: "none", cursor: "pointer", fontSize: 14, fontFamily: "inherit", color: "#64748b" }}>Cancel</button>
+              <button onClick={() => { if (name.trim()) onAdd(name.trim(), due); }}
+                disabled={!name.trim()}
+                style={{ flex: 1, padding: "11px 0", border: "none", borderRadius: 10, background: name.trim() ? "#0f172a" : "#e2e8f0", color: name.trim() ? "#fff" : "#94a3b8", cursor: name.trim() ? "pointer" : "default", fontSize: 14, fontWeight: 600, fontFamily: "inherit" }}>
+                Create
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // ─── MAIN APP ────────────────────────────────────────────────────────────────
+    function App() {
+      const [projects, setProjects] = useState([]);
+      const [loading, setLoading] = useState(true);
+      const [connected, setConnected] = useState(false);
+      const [showAdd, setShowAdd] = useState(false);
+      const [filter, setFilter] = useState("All");
+      const [error, setError] = useState(null);
+      const debounceRef = useRef({});
+
+      const isConfigured = SUPABASE_URL !== "YOUR_SUPABASE_URL";
+
+      // Load projects
+      useEffect(() => {
+        if (!isConfigured) { setLoading(false); setError("not_configured"); return; }
+
+        const load = async () => {
+          const { data, error } = await db.from("projects").select("*").order("created_at", { ascending: true });
+          if (error) { setError(error.message); setLoading(false); return; }
+          setProjects(data || []);
+          setLoading(false);
+          setConnected(true);
+        };
+        load();
+
+        // Realtime subscription
+        const channel = db.channel("projects_realtime")
+          .on("postgres_changes", { event: "*", schema: "public", table: "projects" }, (payload) => {
+            if (payload.eventType === "INSERT") setProjects(p => [...p, payload.new]);
+            if (payload.eventType === "UPDATE") setProjects(p => p.map(x => x.id === payload.new.id ? payload.new : x));
+            if (payload.eventType === "DELETE") setProjects(p => p.filter(x => x.id !== payload.old.id));
+          })
+          .subscribe((status) => { if (status === "SUBSCRIBED") setConnected(true); });
+
+        return () => { db.removeChannel(channel); };
+      }, []);
+
+      // Debounced update to Supabase
+      const updateProject = useCallback((id, changes) => {
+        setProjects(prev => prev.map(p => p.id === id ? { ...p, ...changes } : p));
+        clearTimeout(debounceRef.current[id]);
+        debounceRef.current[id] = setTimeout(async () => {
+          const current = await db.from("projects").select("*").eq("id", id).single();
+          if (current.data) {
+            await db.from("projects").update({ ...changes, updated_at: new Date().toISOString() }).eq("id", id);
+          }
+        }, 500);
+      }, []);
+
+      const addProject = async (name, due) => {
+        const { data, error } = await db.from("projects").insert([{
+          name, status: "Not Started", progress: 0, due,
+          members: [], tasks: [], created_at: new Date().toISOString(), updated_at: new Date().toISOString()
+        }]).select().single();
+        if (!error && data) setProjects(p => [...p, data]);
+        setShowAdd(false);
+      };
+
+      const deleteProject = async (id) => {
+        setProjects(p => p.filter(x => x.id !== id));
+        await db.from("projects").delete().eq("id", id);
+      };
+
+      const filtered = filter === "All" ? projects : projects.filter(p => p.status === filter);
+      const stats = {
+        total: projects.length,
+        inProgress: projects.filter(p => p.status === "In Progress").length,
+        complete: projects.filter(p => p.status === "Complete").length,
+        overdue: projects.filter(p => new Date(p.due) < new Date() && p.status !== "Complete").length,
+      };
+
+      // ── Not Configured Screen ──────────────────────────────────────────────────
+      if (error === "not_configured") return (
+        <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+          <div style={{ background: "#fff", borderRadius: 20, padding: 40, maxWidth: 480, width: "100%", boxShadow: "0 4px 32px rgba(0,0,0,.08)", border: "1px solid #f1f5f9" }}>
+            <div style={{ fontSize: 36, marginBottom: 16 }}>⚙️</div>
+            <h2 style={{ fontSize: 22, fontWeight: 700, color: "#0f172a", marginBottom: 8 }}>Setup Required</h2>
+            <p style={{ color: "#64748b", fontSize: 14, lineHeight: 1.6, marginBottom: 20 }}>
+              Open <code style={{ background: "#f1f5f9", padding: "2px 6px", borderRadius: 4, fontSize: 13 }}>index.html</code> in a text editor and replace the two placeholder values near the top of the file:
+            </p>
+            <div style={{ background: "#0f172a", borderRadius: 12, padding: 16, marginBottom: 20 }}>
+              <pre style={{ color: "#e2e8f0", fontSize: 12, lineHeight: 1.8, margin: 0, whiteSpace: "pre-wrap" }}>
+{`const SUPABASE_URL = "YOUR_SUPABASE_URL";
+const SUPABASE_ANON_KEY = "YOUR_SUPABASE_ANON_KEY";`}
+              </pre>
+            </div>
+            <p style={{ color: "#64748b", fontSize: 13, lineHeight: 1.6 }}>
+              Find these values in your Supabase dashboard under <strong>Project Settings → API</strong>. See the included <code style={{ background: "#f1f5f9", padding: "2px 6px", borderRadius: 4 }}>SETUP_GUIDE.md</code> for full instructions.
+            </p>
+          </div>
+        </div>
+      );
+
+      if (loading) return (
+        <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <div style={{ textAlign: "center", color: "#94a3b8" }}>
+            <div className="pulse" style={{ fontSize: 28, marginBottom: 12 }}>⟳</div>
+            <div style={{ fontSize: 14 }}>Connecting to database…</div>
+          </div>
+        </div>
+      );
+
+      if (error && error !== "not_configured") return (
+        <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+          <div style={{ background: "#fff", borderRadius: 16, padding: 32, maxWidth: 400, textAlign: "center", boxShadow: "0 4px 20px rgba(0,0,0,.08)" }}>
+            <div style={{ fontSize: 32, marginBottom: 12 }}>⚠️</div>
+            <h3 style={{ color: "#0f172a", marginBottom: 8 }}>Connection Error</h3>
+            <p style={{ color: "#64748b", fontSize: 13, lineHeight: 1.6 }}>{error}</p>
+            <p style={{ color: "#94a3b8", fontSize: 12, marginTop: 12 }}>Check your Supabase URL and key in index.html</p>
+          </div>
+        </div>
+      );
+
+      return (
+        <div style={{ minHeight: "100vh", background: "#f8fafc", padding: "32px 24px" }}>
+          <div style={{ maxWidth: 860, margin: "0 auto" }}>
+
+            {/* Header */}
+            <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", marginBottom: 32 }}>
+              <div>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
+                  <h1 style={{ fontSize: 28, fontWeight: 700, color: "#0f172a", letterSpacing: -0.5 }}>Project Tracker</h1>
+                  <div style={{ display: "flex", alignItems: "center", gap: 5, background: connected ? "#ecfdf5" : "#fef9c3", borderRadius: 99, padding: "3px 10px" }}>
+                    <div style={{ width: 6, height: 6, borderRadius: "50%", background: connected ? "#10b981" : "#f59e0b" }} className={connected ? "" : "pulse"} />
+                    <span style={{ fontSize: 11, fontWeight: 600, color: connected ? "#10b981" : "#92400e" }}>{connected ? "Live" : "Connecting"}</span>
+                  </div>
+                </div>
+                <p style={{ fontSize: 14, color: "#94a3b8" }}>Shared board · edits sync in real time</p>
+              </div>
+              <button onClick={() => setShowAdd(true)}
+                style={{ background: "#0f172a", color: "#fff", border: "none", borderRadius: 12, padding: "11px 20px", fontSize: 14, fontWeight: 600, cursor: "pointer", fontFamily: "inherit", display: "flex", alignItems: "center", gap: 7 }}>
+                <span style={{ fontSize: 18, lineHeight: 1 }}>+</span> New Project
+              </button>
+            </div>
+
+            {/* Stats */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 14, marginBottom: 28 }}>
+              {[
+                { label: "Total",       value: stats.total,      color: "#0f172a" },
+                { label: "In Progress", value: stats.inProgress, color: "#f59e0b" },
+                { label: "Complete",    value: stats.complete,   color: "#10b981" },
+                { label: "Overdue",     value: stats.overdue,    color: "#ef4444" },
+              ].map(s => (
+                <div key={s.label} style={{ background: "#fff", borderRadius: 14, padding: "16px 18px", border: "1px solid #f1f5f9", boxShadow: "0 1px 3px rgba(0,0,0,.05)" }}>
+                  <div style={{ fontSize: 26, fontWeight: 700, color: s.color, fontFamily: "'DM Mono', monospace" }}>{s.value}</div>
+                  <div style={{ fontSize: 12, color: "#94a3b8", fontWeight: 500, marginTop: 2 }}>{s.label}</div>
+                </div>
+              ))}
+            </div>
+
+            {/* Filters */}
+            <div style={{ display: "flex", gap: 8, marginBottom: 20, flexWrap: "wrap" }}>
+              {["All", ...STATUSES].map(f => (
+                <button key={f} onClick={() => setFilter(f)}
+                  style={{
+                    fontSize: 13, padding: "6px 14px", borderRadius: 99, border: "1.5px solid",
+                    borderColor: filter === f ? "#0f172a" : "#e2e8f0",
+                    background: filter === f ? "#0f172a" : "transparent",
+                    color: filter === f ? "#fff" : "#64748b",
+                    cursor: "pointer", fontWeight: 500, fontFamily: "inherit"
+                  }}>{f}</button>
+              ))}
+            </div>
+
+            {/* Cards */}
+            {filtered.length === 0 ? (
+              <div style={{ textAlign: "center", padding: "60px 0", color: "#94a3b8" }}>
+                {projects.length === 0
+                  ? <><p style={{ fontSize: 15, marginBottom: 8 }}>No projects yet.</p><span style={{ cursor: "pointer", color: "#6366f1", fontWeight: 600 }} onClick={() => setShowAdd(true)}>Create your first project →</span></>
+                  : <p style={{ fontSize: 15 }}>No projects match this filter.</p>
+                }
+              </div>
+            ) : (
+              <div style={{ display: "grid", gap: 16 }}>
+                {filtered.map(p => (
+                  <ProjectCard key={p.id} project={p}
+                    onUpdate={changes => updateProject(p.id, changes)}
+                    onDelete={() => deleteProject(p.id)}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+          {showAdd && <AddModal onAdd={addProject} onClose={() => setShowAdd(false)} />}
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+  </script>
+</body>
+</html>
